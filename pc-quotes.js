@@ -16,6 +16,12 @@ function pcQuoteURL(token) {
 }
 
 function pcQuoteLanding() {
+  const fromBuild = new URLSearchParams(location.hash.split('?')[1]).get('from') === 'build';
+  const parts = fromBuild ? currentChosenParts() : [];
+  const details = parts.length
+    ? ('Preferred parts from the PC builder:\n' + parts.map(p => p.category + ': ' + p.name).join('\n')).slice(0, 1500)
+    : '';
+  const budget = fromBuild && buildBudget >= 10 && buildBudget <= 99999 ? Math.round(buildBudget) : '';
   return `<div class="wrap">
     <div class="pagehead"><div><h1>Get a custom PC quote</h1><p>Tell us what you want to run and how much you want to spend. Apex will send you a parts list and a total to review.</p></div><a class="btn ghost" href="#/pc-quote">Open an existing quote</a></div>
     <div class="split">
@@ -23,7 +29,7 @@ function pcQuoteLanding() {
         <div class="fields2">
           <label class="field">Name<input name="name" autocomplete="name" required maxlength="120" value="${esc(me?.name || '')}"></label>
           <label class="field">Email<input name="email" autocomplete="email" type="email" required maxlength="254" value="${esc(me?.email || '')}"></label>
-          <label class="field">Total budget ($)<input name="budget" type="number" min="10" max="99999" step="1" required></label>
+          <label class="field">Total budget ($)<input name="budget" type="number" min="10" max="99999" step="1" value="${budget}" required></label>
           <label class="field">Monitor resolution<select name="resolution"><option>Unsure</option><option>1080p</option><option>1440p</option><option>4K</option></select></label>
         </div>
         <label class="field">Games or apps you use<textarea name="use" required maxlength="1000" placeholder="Fortnite, Warzone, Premiere Pro…"></textarea></label>
@@ -36,11 +42,12 @@ function pcQuoteLanding() {
             <label class="field">ZIP code<input name="zip" autocomplete="postal-code" pattern="[0-9]{5}(-[0-9]{4})?" required></label>
           </div>
         </fieldset>
-        <label class="field">Anything else? <span class="muted">(optional)</span><textarea name="details" maxlength="1500" placeholder="Parts you already own, size or color preferences, or when you need it"></textarea></label>
+        <label class="field">Anything else? <span class="muted">(optional)</span><textarea name="details" maxlength="1500" placeholder="Parts you already own, size or color preferences, or when you need it">${esc(details)}</textarea></label>
         <button type="submit" class="btn gold">Request a quote</button>
         <p role="alert" data-quote-error></p>
       </form>
       <aside class="panel"><h2>Example builds</h2>
+        <p><a href="#/build">Choose your own parts in the PC builder</a></p>
         <p>Use these examples to tell us what you’re after. Component choices and prices are confirmed in your quote.</p>
         <h3>1080p gaming</h3><p>A six-core processor, 16 GB RAM, 1 TB SSD and a dedicated graphics card for games like Fortnite and Rocket League.</p>
         <h3>1440p gaming and streaming</h3><p>32 GB RAM, a 1–2 TB SSD and a stronger graphics card for higher settings and streaming while you play.</p>
