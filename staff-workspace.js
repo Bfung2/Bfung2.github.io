@@ -4,7 +4,7 @@ const STAFF_PERMISSIONS = [
   ['claim_jobs','Claim unassigned jobs'],['update_status','Update assigned job status'],
   ['view_schedule','View staff schedule'],['edit_schedule','Add, edit and remove shifts'],
   ['view_reports','View individual employee reports'],['view_product_notes','View product notes'],['edit_product_notes','Edit product notes'],['view_notes','View permitted internal notes'],
-  ['edit_notes','Edit notes shared with their roles'],['manage_notes','Create, delete and change access to permitted notes']
+  ['add_parts','Add PC parts'],['edit_notes','Edit notes shared with their roles'],['manage_notes','Create, delete and change access to permitted notes']
 ];
 let staffState={loaded:false,loading:false,error:'',roles:[],employees:[],permissions:{}};
 let staffEpoch=0,staffReadEpoch=0, staffSchedule={key:'',loading:false,error:'',items:[]},staffNotes={key:null,loading:false,error:'',items:[]};
@@ -27,7 +27,7 @@ async function staffLoadContext(force=false){
   finally{if(epoch===staffEpoch){staffState.loading=false;render();}}
 }
 function staffNav(){if(!(isOwner||isEmployee))return '';return `<nav class="staff-nav" aria-label="Staff workspace">${[
-  ['/team-overview','Overview',true],['/pc-quotes','Custom PC quotes',isOwner],['/team-workflow','Order workflow',staffCan('orders')],['/team-activity','Team activity',isOwner],['/team-security','Security',isOwner],['/private-backup','Private backup',isOwner],['/catalog-health','Catalog health',isOwner],['/promo-codes','Promo codes',staffCan('manage_promos')],['/market-sales','Prepare sale',staffCan('prepare_sales')],['/sales-credits','Sales contributions',true],['/employee','My work',isEmployee],['/employees','Employees',isOwner],['/roles','Roles & permissions',isOwner],
+  ['/team-overview','Overview',true],['/pc-quotes','Custom PC quotes',isOwner],['/team-workflow','Order workflow',staffCan('orders')],['/team-activity','Team activity',isOwner],['/team-security','Security',isOwner],['/private-backup','Private backup',isOwner],['/catalog-health','Catalog health',isOwner],['/inventory','Manage parts',staffCan('add_parts')],['/promo-codes','Promo codes',staffCan('manage_promos')],['/market-sales','Prepare sale',staffCan('prepare_sales')],['/sales-credits','Sales contributions',true],['/employee','My work',isEmployee],['/employees','Employees',isOwner],['/roles','Roles & permissions',isOwner],
   ['/schedule','Schedule',staffCan('view_schedule')],['/employee-reports','Reports',staffCan('view_reports')],['/staff-notes','Internal notes',(staffCan('view_notes')||staffProductNoteAccess())]
 ].filter(x=>x[2]).map(([url,label])=>`<a class="btn sm ${route()===url?'gold':'ghost'}" href="#${url}">${label}</a>`).join('')}</nav>`;}
 function staffNotice(){return staffState.error?`<div class="notice" role="alert"><strong>Staff workspace setup is required.</strong><p>${esc(staffState.error)}</p><p>The owner needs to apply the staff workspace database migration in Supabase. Existing job tools remain available.</p><button class="btn sm ghost" onclick="staffLoadContext(true)">Retry connection</button></div>`:'';}
@@ -184,7 +184,7 @@ async function staffSaveNote(e,id,revision){e.preventDefault();const button=e.su
   try{await staffRPC('apex_staff_save_note',{p_data});editDlg.close();staffNotes.key=null;render();toast('Internal note saved.');}catch(e){staffError(e);}finally{staffBusy(button,false);}}
 async function staffDeleteNote(id,revision,button){if(!confirm('Delete this internal note?'))return;staffBusy(button,true);try{await staffRPC('apex_staff_save_note',{p_data:{id,revision},p_delete:true});editDlg.close();staffNotes.key=null;render();toast('Internal note deleted.');}catch(e){staffError(e);}finally{staffBusy(button,false);}}
 // Refresh live permissions on staff navigation so role edits take effect in existing sessions.
-window.addEventListener('hashchange',()=>{if((isEmployee||isOwner)&&['/staff-dashboard','/sales-credits','/employee','/employees','/roles','/schedule','/staff-notes','/employee-report','/employee-reports'].includes(route()))staffLoadContext(true);});
+window.addEventListener('hashchange',()=>{if((isEmployee||isOwner)&&['/staff-dashboard','/sales-credits','/employee','/employees','/roles','/schedule','/staff-notes','/employee-report','/employee-reports','/inventory','/build'].includes(route()))staffLoadContext(true);});
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(isOwner||isEmployee))staffLoadContext(true);});
 
