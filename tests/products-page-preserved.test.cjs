@@ -11,9 +11,9 @@ test("Products page remains accessible and owner uploads remain available", () =
   assert.match(source, /Nothing listed yet/);
 });
 
-test("Retired PC builder has no route, public menu item, or homepage links", () => {
-  assert.doesNotMatch(source, /"\/build":build/);
-  assert.doesNotMatch(source, /function build\(\)\{/);
-  assert.doesNotMatch(source, /href="#\/build"/);
-  assert.match(source, /if\(r==="\/build"\)\{go\("\/products"\);return;\}/);
+test("The restored PC builder is reachable from navigation and the homepage", () => {
+  assert.match(source, /"\/build":build/);
+  assert.match(source, /\["\/build","Build a PC"\]/);
+  assert.match(source, /href="#\/build"/);
+  assert.match(source, /href="#\/custom-pc\?from=build"/);
 });

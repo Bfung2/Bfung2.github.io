@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 const html=await fs.readFile(new URL('../index.html',import.meta.url),'utf8'),code=await fs.readFile(new URL('../build-compatibility.js',import.meta.url),'utf8');
 let markup='',lastToast='',closed=0,added=[];const inputs={buildReviewAcknowledge:{checked:false}};
-const ctx=vm.createContext({console,Number,Math,Set,Map,JSON,Array,S:{settings:{buildFee:75,taxRate:10,shippingFee:20}},DEFAULTS:{settings:{}},buildSel:{},wantAssembly:false,psuSafetyMargin:20,myCart:[],catalog:[],partsAll:()=>ctx.catalog,apexPurchasable:()=>true,document:{getElementById:id=>inputs[id]},openDlg:s=>{markup=s;},editDlg:{close:()=>closed++},esc:s=>String(s??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),money:n=>'$'+Number(n).toFixed(2),toast:s=>lastToast=s,uid:()=> 'build-id',saveBuild(){},render(){},cartTotals:()=>({sub:ctx.myCart.reduce((n,p)=>n+p.price*(p.qty||1),0)}),addToCart:item=>{added.push(item);ctx.myCart.push(item);return true;}});
+const ctx=vm.createContext({console,Number,Math,Set,Map,JSON,Array,S:{settings:{buildFee:75,taxRate:10,shippingRatePercent:2}},DEFAULTS:{settings:{}},buildSel:{},wantAssembly:false,psuSafetyMargin:20,myCart:[],catalog:[],partsAll:()=>ctx.catalog,apexPurchasable:()=>true,document:{getElementById:id=>inputs[id]},openDlg:s=>{markup=s;},editDlg:{close:()=>closed++},esc:s=>String(s??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),money:n=>'$'+Number(n).toFixed(2),toast:s=>lastToast=s,uid:()=> 'build-id',saveBuild(){},render(){},cartTotals:()=>({sub:ctx.myCart.reduce((n,p)=>n+p.price*(p.qty||1),0)}),addToCart:item=>{added.push(item);ctx.myCart.push(item);return true;}});
 vm.runInContext(html.slice(html.indexOf('const CATS ='),html.indexOf('/* ---------- cart ---------- */')),ctx);vm.runInContext(code,ctx);
 const caseStart=html.indexOf('function buildCaseRequirement(){');
 const caseEnd=html.indexOf('function setBuildCaseSize',caseStart);
@@ -47,7 +47,8 @@ changed=changed.map(p=>p.id==='psu'?{...p,gpuPowerConnectors:'2x6+2-pin'}:p);ass
 changed=mutate('gpu',{requiredPowerConnectors:[]}).map(p=>p.id==='psu'?{...p,gpuPowerConnectors:undefined}:p);assert.ok(!review(changed).issues.some(s=>s.key==='gpu-connectors'));
 // Existing real catalog data must yield explicit unknowns rather than fabricated measurements.
 const data=JSON.parse(await fs.readFile(new URL('../data.json',import.meta.url),'utf8'));const catalog=[...data.products,...data.parts];const air=catalog.find(p=>p.category==='CPU cooler'&&p.coolingType==='Air')||base.find(p=>p.id==='cooler');changed=base.map(p=>p.id==='cooler'?{...air,id:'cooler',heightMm:undefined}:p);assert.ok(review(changed).warnings.some(s=>s.includes('CPU-cooler height')));
-ctx.catalog=base;ctx.buildSel=Object.fromEntries(base.map(p=>[p.category,p.id]));ctx.wantAssembly=true;ctx.myCart=[{price:10,qty:2}];run('addBuildToCart()');assert.ok(markup.includes('$1145.00'));assert.ok(markup.includes('$1301.50'));
+ctx.catalog=base;ctx.buildSel=Object.fromEntries(base.map(p=>[p.category,p.id]));ctx.wantAssembly=true;ctx.myCart=[{price:10,qty:2}];run('addBuildToCart()');assert.ok(markup.includes('$1145.00'));assert.ok(markup.includes('$1304.80'));
+ctx.S.settings.shippingMode='carrier';run('addBuildToCart()');assert.ok(markup.includes('Calculated at checkout'));assert.ok(markup.includes('$1281.50'));
 // Editing a catalog part must retain compatibility metadata that the general form does not expose.
 const savePartCode=html.slice(html.indexOf('function savePart('),html.indexOf('function delPart('));
 for(const field of new Set(savePartCode.match(/q_[a-z_]+(?=\.value)/g)))ctx[field]={value:''};
@@ -105,3 +106,24 @@ for(const [id,expected] of Object.entries(verifiedSpecs)){
 }
 
 console.log('PASS: sockets/BIOS, memory generations, physical clearance, radiator sizes/stack, connector counts, PSU minimum vs headroom, candidate replacement, missing specs, partial/assembled builds, mandatory review acknowledgment and stale-price revalidation.');
+
+// Exercise the restored renderer with the cleared catalog and with in-stock parts.
+ctx.DEFAULTS.settings.sockets=["AM5","AM4"];
+Object.assign(ctx, {
+  buildSel:{}, catalog:[], buildBudget:1200, savedBuilds:[], compareBuildIds:[], isOwner:false,
+  activeBuildCategory:'CPU', buildCpuVendor:'AMD', buildBoardSize:'MATX', buildStorageType:'',
+  buildCoolerType:'', buildGpuVendor:'', buildCaseSize:'', buildNavVisible:true,
+  buildPickerVisible:true, buildPickerOpen:false, partFilters:{}, secOpen:()=> 'open',
+  buildPageSlice:(_,items)=>({items,markup:''}),
+});
+vm.runInContext(html.slice(html.indexOf('const BUILD_GUIDE ='),html.indexOf('let partFilters =')),ctx);
+vm.runInContext(html.slice(html.indexOf('function matchesPartFilter('),html.indexOf('function pickPart(')),ctx);
+assert.match(run('build()'), /No eligible parts are listed yet/);
+assert.match(run('build()'), /href="#\/custom-pc\?from=build"/);
+ctx.catalog=base.map(p=>p.id==='cpu'?{...p,brand:'AMD'}:p);
+assert.match(run('build()'), /data-part-id="cpu"/);
+ctx.buildSel={CPU:'cpu'};
+ctx.catalog.push({...base.find(p=>p.id==='board'),id:'wrong-socket',name:'Wrong Socket Board',socket:'AM4'});
+ctx.activeBuildCategory='Motherboard';
+assert.match(run('build()'), /data-part-id="board"/);
+assert.doesNotMatch(run('build()'), /Wrong Socket Board/);
