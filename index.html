@@ -1593,7 +1593,7 @@ function render(){
   ].filter(Boolean).join(" &nbsp;·&nbsp; ");
 
   const r = route();
-  if(isEmployee && ["/manage","/employees","/inbox","/inventory","/performance","/policies-admin","/catalog-health","/operations"].includes(r)){go("/employee");return;}
+  if(isEmployee && ["/manage","/employees","/inbox","/performance","/policies-admin","/catalog-health","/operations"].includes(r)){go("/employee");return;}
   const views = {"/":home,"/custom-pc":pcQuoteLanding,"/build":build,"/pc-quote":pcQuoteCustomerPage,"/pc-quotes":pcQuoteOwnerPage,"/products":products,"/inventory":inventory,"/tech":tech,"/about":about,
     "/contact":contact,"/warranty":()=>apexPolicies.publicPage("warranty"),"/returns":()=>apexPolicies.publicPage("returns"),"/policies-admin":()=>apexPolicies.ownerPage(),"/catalog-health":()=>ownerCatalogHealth.page(),"/operations":opsPage,"/finances":financePage,"/cart":cart,"/checkout":checkout,"/login":login,"/account":account,
     "/staff":staff,"/owner":staff,"/employee-login":employeeLogin,"/employee":employeeDashboard,
@@ -2520,7 +2520,7 @@ function build(){
     <section class="build-intro">
       <div class="build-intro-copy"><span class="build-eyebrow">APEX CUSTOM CONFIGURATOR</span><h2>Build a PC that’s <em>yours.</em></h2><p>Start with your processor, then choose compatible parts. Your build stays saved on this device while you explore.</p><div class="build-quickfacts"><span>✦ Compatibility guidance</span><span>✦ Live price total</span><span>✦ Saved as you go</span></div></div>
       <div class="build-orbit" aria-hidden="true"><div class="orbit-ring ring-one"></div><div class="orbit-ring ring-two"></div><div class="orbit-core">A<span>+</span></div><i class="orbit-dot"></i></div>
-      ${isOwner?`<div class="build-admin row"><button class="btn gold" onclick="editPart()">Add a part</button><button class="btn ghost" onclick="go('/inventory')">Manage parts</button></div>`:""}
+      ${staffSecurity.verified&&staffCan("add_parts")?`<div class="build-admin row"><button class="btn gold" onclick="editPart()">Add a part</button><button class="btn ghost" onclick="go('/inventory')">Manage parts</button></div>`:""}
     </section>
     ${availableParts.length?`<div class="build-progress panel"><div class="build-progress-top"><div><strong>Your build journey</strong><small>${pickedCount} of ${slots.length} components selected</small></div><b>${progress}%</b></div><div class="build-progress-track"><span style="width:${progress}%"></span></div></div>
     <section class="guided-coach panel"><div class="guided-coach-copy"><span class="build-eyebrow">BUILDING MADE SIMPLE</span><strong>${pickedCount===0?"Let's start with your processor":pickedCount>=slots.length?"Your component checklist is complete!":"You're making progress. Next up: "+esc(guideInfo(slots.find(cat=>!pickedIn(cat))||slots[0]).title.replace(/^\d+\. /,""))}</strong><p>${pickedCount===0?"Choose a CPU first. We'll use it to guide the motherboard and memory options.":pickedCount>=slots.length?"Review your compatibility summary, budget, and power recommendation before adding your build to the cart.":"Choose one component at a time. You can skip around or change any selection whenever you like."}</p></div><button class="btn gold" onclick="nextGuidedCategory()">${pickedCount>=slots.length?"Review build summary":pickedCount===0?"Choose a processor":"Continue to next step"} <span aria-hidden="true">→</span></button></section>`:""}
@@ -3036,14 +3036,19 @@ async function saveSettings(e){
 }
 
 function inventory(){
-  if(!isOwner) return staff();
-  const groups = CATS.map(cat => ({cat, items: partsAll().filter(p=>p.category===cat)}));
+  const denied=staffGate("add_parts");
+  if(denied)return denied;
+  if(!isOwner)return staffShell("Manage parts","Add parts for the owner to review and publish.",
+    '<button class="btn gold" onclick="editPart()">Add a part</button>');
+  const inventoryParts=[...S.parts,...S.products.filter(p=>isPartCat(p.category)&&!dupeOfPart(p))];
+  const groups = CATS.map(cat => ({cat, items: inventoryParts.filter(p=>p.category===cat)}));
   return `<div class="wrap"><div class="pagehead"><div><h2>Manage parts</h2><p>Manage any PC parts you add in the future. Customers can browse listed parts on the Products page.</p></div>
   <button class="btn gold" onclick="editPart()">Add a part</button></div>
+  ${catalogPartSubmissionPanel()}
   ${groups.map(g=>`
     <h3 style="margin-top:28px">${esc(g.cat)} (${g.items.length})</h3>
     ${g.items.length?`<div class="scroll"><table><tr><th></th><th>Name</th><th>Brand</th><th>Price</th><th>Specs</th><th></th></tr>
-      ${g.items.map(p=>`<tr><td>${p.image?`<img loading="lazy" decoding="async" src="${esc(p.image)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:4px">`:""}</td><td>${esc(p.name)}</td><td>${esc(p.brand||"—")}</td><td>${money(p.price)}</td>
+      ${g.items.map(p=>`<tr><td>${p.image?`<img loading="lazy" decoding="async" src="${esc(p.image)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:4px">`:""}</td><td>${esc(p.name)}${p.active===false?" · Inactive":""}</td><td>${esc(p.brand||"—")}</td><td>${money(p.price)}</td>
         <td><small>${[p.cpuType,p.socket,p.memType,p.watts?p.watts+"W output":"",p.tdp?p.tdp+"W TDP":"",p.power?p.power+"W draw":""].filter(Boolean).map(s=>esc(s)).join(" · ")||"—"}</small></td>
         <td class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" onclick="editItem('${p.id}')">Edit</button><button class="btn sm danger" onclick="delItem('${p.id}')">Delete</button></td></tr>`).join("")}
     </table></div>`:`<p class="muted">None yet. <button class="btn sm ghost" onclick="editPart(null,'${g.cat}')">Add ${esc(g.cat.toLowerCase())}</button></p>`}`).join("")}
@@ -3176,11 +3181,11 @@ function selAddToggle(id){
   n.style.display = s.value==="__new__" ? "block" : "none";
   if(s.value==="__new__") n.focus();
 }
-function readSelectWithAdd(id, key){
+function readSelectWithAdd(id, key, saveOption=true){
   const s = document.getElementById(id); if(!s) return "";
   if(s.value !== "__new__") return s.value;
   const v = (document.getElementById(id+"_new").value||"").trim();
-  if(!v) return "";
+  if(!v||!saveOption) return v;
   const list = S.settings[key] = S.settings[key] || [];
   const hit = list.find(x=>x.toLowerCase()===v.toLowerCase());
   if(hit) return hit;
@@ -3353,12 +3358,21 @@ function saveProduct(id,exists){
 }
 function delProduct(id){ if(confirm("Delete this product?")){ S.products=S.products.filter(x=>x.id!==id); Object.keys(buildSel).forEach(k=>{if(buildSel[k]===id)delete buildSel[k]}); saveBuild(); save(); render(); } }
 
-async function editPart(id,presetCat){
-  if(!isOwner) return;
-  let p = id ? S.parts.find(x=>x.id===id) : {id:uid(),name:"",category:presetCat||"CPU",brand:"",cpuType:"",price:0,desc:"",longDesc:"",image:"",socket:"",memType:"",tdp:"",watts:"",power:""};
-  try{p=await catalogOpenWithSource(p);}catch(error){toast(error.message);return;}
-  if(!p||!isOwner)return;
-  const html = `<div class="dlg"><h3>${id?"Edit":"New"} part</h3>
+async function editPart(id,presetCat,submissionId){
+  if(!staffSecurity.verified||(!isOwner&&(id||submissionId||!staffCan("add_parts"))))return;
+  const epoch=staffEpoch;
+  let p = id ? S.parts.find(x=>x.id===id) : {id:isOwner?uid():crypto.randomUUID(),name:"",category:presetCat||"CPU",brand:"",cpuType:"",price:0,desc:"",longDesc:"",image:"",socket:"",memType:"",tdp:"",watts:"",power:""};
+  try{
+    if(submissionId){
+      const submitted=await staffRPC("apex_read_part_submission",{p_id:submissionId});
+      if(!submitted)throw Error("This submission is no longer pending.");
+      p={...p,...submitted,id:submissionId,active:false,image:catalogPartImageURL(submitted.image),
+        neweggPrice:Number(submitted.neweggPrice)||null,extraCostUSD:Number(submitted.extraCostUSD)||0};
+    }else if(id)p=await catalogOpenWithSource(p);
+  }catch(error){toast(error.message);return;}
+  if(!p||epoch!==staffEpoch)return;
+  const html = `<div class="dlg"><h3>${submissionId?"Review submitted":id?"Edit":"New"} part</h3>
+    ${!isOwner?'<p>Enter the part details and submit them for review.</p>':""}
     <div class="field"><label>Name</label><input id="q_name" value="${esc(p.name)}"></div>
     <div class="fields2">
       <div class="field"><label>Category</label><select id="q_cat" onchange="toggleSpecs()">${CATS.map(c=>`<option ${p.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
@@ -3375,7 +3389,7 @@ async function editPart(id,presetCat){
       <input type="file" accept="image/*" id="q_img_file" onchange="handleImageUpload(event,'q_img','q_img_preview')">
       <div id="q_img_preview" style="margin-top:8px">${p.image?`<img loading="lazy" decoding="async" src="${esc(p.image)}" style="max-height:130px;border-radius:4px;display:block">`:""}</div>
       <p class="muted" style="font-size:.8rem;margin:10px 0 4px">Or paste an image link instead of uploading:</p>
-      <input id="q_img" value="${esc(p.image||"")}" placeholder="https://..." oninput="document.getElementById('q_img_preview').innerHTML = this.value ? '<img src=\\''+this.value.replace(/'/g,'%27')+'\\' style=\\'max-height:130px;border-radius:4px;display:block\\'>' : '';">
+      <input id="q_img" value="${esc(p.image||"")}" placeholder="https://..." oninput="catalogPreviewPartImage(this.value)">
     </div>
     <div id="specBox">
       <div class="field" id="cpuTypeBox" style="${p.category==="CPU"?"":"display:none"}"><label>CPU type</label>${selectWithAdd("q_cpu","cpuTypes",p.cpuType||"","— none —")}</div>
@@ -3386,12 +3400,12 @@ async function editPart(id,presetCat){
         <div class="fields2">
           <div class="field"><label>Motherboard form factor</label><input id="q_form_factor" value="${esc(p.formFactor||"")}" placeholder="ATX, Micro-ATX, Mini-ITX"></div>
           <div class="field"><label>Case-supported board sizes</label><input id="q_case_form_factors" value="${esc(p.caseFormFactors||"")}" placeholder="ATX, Micro-ATX, Mini-ITX"></div>
-          <div class="field"><label>GPU length (mm)</label><input id="q_length_mm" type="number" value="${p.lengthMm||""}"></div>
-          <div class="field"><label>Case max GPU length (mm)</label><input id="q_max_gpu_mm" type="number" value="${p.maxGpuLengthMm||""}"></div>
-          <div class="field"><label>Cooler height (mm)</label><input id="q_height_mm" type="number" value="${p.heightMm||""}"></div>
-          <div class="field"><label>Case max cooler height (mm)</label><input id="q_max_cooler_mm" type="number" value="${p.maxCoolerHeightMm||""}"></div>
-          <div class="field"><label>RAM height (mm)</label><input id="q_ram_height_mm" type="number" value="${p.heightMm||""}"></div>
-          <div class="field"><label>Cooler max RAM clearance (mm)</label><input id="q_max_ram_mm" type="number" value="${p.maxRamHeightMm||""}"></div>
+          <div class="field"><label>GPU length (mm)</label><input id="q_length_mm" type="number" value="${esc(p.lengthMm||"")}"></div>
+          <div class="field"><label>Case max GPU length (mm)</label><input id="q_max_gpu_mm" type="number" value="${esc(p.maxGpuLengthMm||"")}"></div>
+          <div class="field"><label>Cooler height (mm)</label><input id="q_height_mm" type="number" value="${esc(p.heightMm||"")}"></div>
+          <div class="field"><label>Case max cooler height (mm)</label><input id="q_max_cooler_mm" type="number" value="${esc(p.maxCoolerHeightMm||"")}"></div>
+          <div class="field"><label>RAM height (mm)</label><input id="q_ram_height_mm" type="number" value="${esc(p.heightMm||"")}"></div>
+          <div class="field"><label>Cooler max RAM clearance (mm)</label><input id="q_max_ram_mm" type="number" value="${esc(p.maxRamHeightMm||"")}"></div>
           <div class="field"><label>Cooler-supported CPU sockets</label><input id="q_supported_sockets" value="${esc(p.supportedSockets||"")}" placeholder="AM5, AM4, LGA1700"></div>
           <div class="field"><label>PSU form factor</label><input id="q_psu_form_factor" value="${esc(p.formFactor||"")}" placeholder="ATX, SFX, SFX-L"></div>
           <div class="field"><label>Case-supported PSU sizes</label><input id="q_psu_supported" value="${esc(p.supportedPSUFormFactors||"")}" placeholder="ATX, SFX"></div>
@@ -3400,24 +3414,24 @@ async function editPart(id,presetCat){
         </div>
       </details>
       <div class="fields2">
-        <div class="field" id="q_tdp_wrap"><label>CPU TDP (W)</label><input id="q_tdp" type="number" value="${p.tdp||""}"></div>
-        <div class="field" id="q_watts_wrap"><label>PSU output (W)</label><input id="q_watts" type="number" value="${p.watts||""}"></div>
+        <div class="field" id="q_tdp_wrap"><label>CPU TDP (W)</label><input id="q_tdp" type="number" value="${esc(p.tdp||"")}"></div>
+        <div class="field" id="q_watts_wrap"><label>PSU output (W)</label><input id="q_watts" type="number" value="${esc(p.watts||"")}"></div>
       </div>
-      <div class="field" id="q_power_wrap"><label>Power draw (W) — component power consumption</label><input id="q_power" type="number" value="${p.power||""}"></div>
+      <div class="field" id="q_power_wrap"><label>Power draw (W) — component power consumption</label><input id="q_power" type="number" value="${esc(p.power||"")}"></div>
       <p class="muted" style="font-size:.82rem">Socket and memory type are what the builder matches boards/coolers/memory on. CPU TDP, and power draw on every other part (mainly the graphics card), are what it adds up to size the power supply. Brand feeds the filter dropdown on this page.</p>
     </div>
-    <div class="row"><button class="btn gold" data-catalog-save onclick="savePart('${p.id}',${!!id})">Save</button>
+    <div class="row"><button class="btn gold" data-catalog-save data-submission="${esc(submissionId||"")}" onclick="savePart('${p.id}',${!!id},this.dataset.submission)">${isOwner?"Save":"Submit part"}</button>
     <button class="btn ghost" onclick="editDlg.close()">Cancel</button></div></div>`;
   openDlg(html);
   toggleSpecs();
   updateProfitPreview("q");
 }
-function savePart(id,exists){
+function savePart(id,exists,submissionId){
   const rec = {...(exists?S.parts.find(x=>x.id===id)||{}:{}),id,name:q_name.value.trim(),category:q_cat.value,brand:q_brand.value.trim(),price:+q_price.value||0,desc:q_desc.value.trim(),longDesc:q_long.value.trim(),
-    image:q_img.value.trim(),socket:readSelectWithAdd("q_sock","sockets"),
+    image:q_img.value.trim(),socket:readSelectWithAdd("q_sock","sockets",isOwner),
     neweggPrice:q_newegg.value?Number(q_newegg.value):null,extraCostUSD:Number(q_othercost.value),...recordedParcelMetadata("q"),sourceUrl:q_source.value.trim(),seller:q_seller.value,
     stockStatus:q_stock.value,verifiedDate:q_verified.value,active:q_enabled.checked,
-    cpuType:(q_cat.value==="CPU"?readSelectWithAdd("q_cpu","cpuTypes"):""),
+    cpuType:(q_cat.value==="CPU"?readSelectWithAdd("q_cpu","cpuTypes",isOwner):""),
     memType:q_mem.value,
     tdp:q_cat.value==="CPU"?q_tdp.value:"",
     watts:q_cat.value==="Power supply"?q_watts.value:"",
@@ -3432,7 +3446,11 @@ function savePart(id,exists){
     requiredPowerConnectors:q_gpu_connectors.value.trim(),
     gpuPowerConnectors:q_psu_connectors.value.trim()};
   if(!rec.name){ toast("Give it a name first."); return; }
-  void catalogSaveOwnerRecord("parts",rec,"q");
+  if(!isOwner){
+    if(!exists&&staffSecurity.verified&&staffCan("add_parts"))void catalogSubmitPart(rec);
+    return;
+  }
+  void catalogSaveOwnerRecord("parts",rec,"q",submissionId);
 }
 function delPart(id){ if(confirm("Delete this part?")){ S.parts=S.parts.filter(x=>x.id!==id); Object.keys(buildSel).forEach(k=>{if(buildSel[k]===id)delete buildSel[k]}); saveBuild(); save(); render(); } }
 function toggleSpecs(){

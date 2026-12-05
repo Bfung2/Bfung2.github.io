@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 const html=await fs.readFile(new URL('../index.html',import.meta.url),'utf8'),code=await fs.readFile(new URL('../build-compatibility.js',import.meta.url),'utf8');
 let markup='',lastToast='',closed=0,added=[];const inputs={buildReviewAcknowledge:{checked:false}};
-const ctx=vm.createContext({console,Number,Math,Set,Map,JSON,Array,S:{settings:{buildFee:75,taxRate:10,shippingRatePercent:2}},DEFAULTS:{settings:{}},buildSel:{},wantAssembly:false,psuSafetyMargin:20,myCart:[],catalog:[],partsAll:()=>ctx.catalog,apexPurchasable:()=>true,document:{getElementById:id=>inputs[id]},openDlg:s=>{markup=s;},editDlg:{close:()=>closed++},esc:s=>String(s??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),money:n=>'$'+Number(n).toFixed(2),toast:s=>lastToast=s,uid:()=> 'build-id',saveBuild(){},render(){},cartTotals:()=>({sub:ctx.myCart.reduce((n,p)=>n+p.price*(p.qty||1),0)}),addToCart:item=>{added.push(item);ctx.myCart.push(item);return true;}});
+const ctx=vm.createContext({console,Number,Math,Set,Map,JSON,Array,isOwner:true,S:{settings:{buildFee:75,taxRate:10,shippingRatePercent:2}},DEFAULTS:{settings:{}},buildSel:{},wantAssembly:false,psuSafetyMargin:20,myCart:[],catalog:[],partsAll:()=>ctx.catalog,apexPurchasable:()=>true,document:{getElementById:id=>inputs[id]},openDlg:s=>{markup=s;},editDlg:{close:()=>closed++},esc:s=>String(s??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),money:n=>'$'+Number(n).toFixed(2),toast:s=>lastToast=s,uid:()=> 'build-id',saveBuild(){},render(){},cartTotals:()=>({sub:ctx.myCart.reduce((n,p)=>n+p.price*(p.qty||1),0)}),addToCart:item=>{added.push(item);ctx.myCart.push(item);return true;}});
 vm.runInContext(html.slice(html.indexOf('const CATS ='),html.indexOf('/* ---------- cart ---------- */')),ctx);vm.runInContext(code,ctx);
 const caseStart=html.indexOf('function buildCaseRequirement(){');
 const caseEnd=html.indexOf('function setBuildCaseSize',caseStart);
@@ -111,7 +111,7 @@ console.log('PASS: sockets/BIOS, memory generations, physical clearance, radiato
 ctx.DEFAULTS.settings.sockets=["AM5","AM4"];
 Object.assign(ctx, {
   buildSel:{}, catalog:[], buildBudget:1200, savedBuilds:[], compareBuildIds:[], isOwner:false,
-  activeBuildCategory:'CPU', buildCpuVendor:'AMD', buildBoardSize:'MATX', buildStorageType:'',
+  activeBuildCategory:'CPU', staffSecurity:{verified:false}, buildCpuVendor:'AMD', buildBoardSize:'MATX', buildStorageType:'',
   buildCoolerType:'', buildGpuVendor:'', buildCaseSize:'', buildNavVisible:true,
   buildPickerVisible:true, buildPickerOpen:false, partFilters:{}, secOpen:()=> 'open',
   buildPageSlice:(_,items)=>({items,markup:''}),
