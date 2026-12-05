@@ -1594,7 +1594,7 @@ function render(){
 
   const r = route();
   if(isEmployee && ["/manage","/employees","/inbox","/performance","/policies-admin","/catalog-health","/operations"].includes(r)){go("/employee");return;}
-  const views = {"/":home,"/custom-pc":pcQuoteLanding,"/build":build,"/pc-quote":pcQuoteCustomerPage,"/pc-quotes":pcQuoteOwnerPage,"/products":products,"/inventory":inventory,"/tech":tech,"/about":about,
+  const views = {"/":home,"/custom-pc":pcQuoteLanding,"/build-gallery":pcGalleryPage,"/build":build,"/pc-quote":pcQuoteCustomerPage,"/pc-quotes":pcQuoteOwnerPage,"/products":products,"/inventory":inventory,"/tech":tech,"/about":about,
     "/contact":contact,"/warranty":()=>apexPolicies.publicPage("warranty"),"/returns":()=>apexPolicies.publicPage("returns"),"/policies-admin":()=>apexPolicies.ownerPage(),"/catalog-health":()=>ownerCatalogHealth.page(),"/operations":opsPage,"/finances":financePage,"/cart":cart,"/checkout":checkout,"/login":login,"/account":account,
     "/staff":staff,"/owner":staff,"/employee-login":employeeLogin,"/employee":employeeDashboard,
     "/track-order":customerTrackingPage,"/team-workflow":teamWorkflowPage,"/team-overview":teamOverview,"/team-activity":teamActivityPage,"/private-backup":recordBackupPage,"/team-security":teamSecurityPage,"/staff-dashboard":staffDashboardPage,"/employees":employeesPage,"/promo-codes":promoAdminPage,"/market-sales":marketSalesPage,"/customer-link":customerLinkPage,"/sales-credits":staffSalesPage,"/roles":staffRolesPage,"/schedule":staffSchedulePage,"/staff-notes":staffNotesPage,"/employee-report":staffReportPage,"/employee-reports":staffReportsPage,"/performance":performancePage,"/manage":manage,"/inbox":inbox,"/done":done};
@@ -1760,6 +1760,8 @@ function home(){
   <div class="wrap home-content">
     ${marquee(showcase, showcaseTitle, featured.length ? "THE APEX PICKS" : "NEW ARRIVALS")}
     ${extraNew.length >= 2 ? marquee(extraNew, "Just added", "LATEST IN THE CATALOG") : ""}
+    ${pcBuildExampleCards()}
+    ${pcGalleryEntries().length ? pcGalleryCards(pcGalleryEntries().slice(0,3),true) : ''}
     <section class="home-journey home-reveal">
       <div class="home-section-head"><div><span class="home-kicker">YOUR SETUP, YOUR WAY</span><h2>Start with what you need.</h2><p>Whether you're building from scratch or fixing what you already own, we've got a place to start.</p></div></div>
       <div class="home-journey-grid">
@@ -2575,6 +2577,7 @@ ${powerLine}
         </div>
       </div>
     </div>`}
+    ${pcOwnedPartFields()}
     ${savedBuildManager}
   </div>`;
 }
@@ -3039,11 +3042,12 @@ function inventory(){
   const denied=staffGate("add_parts");
   if(denied)return denied;
   if(!isOwner)return staffShell("Manage parts","Add parts for the owner to review and publish.",
-    '<button class="btn gold" onclick="editPart()">Add a part</button>');
+    `<p><button class="btn gold" onclick="editPart()">Add a part</button></p>${catalogPartSubmissionPanel()}`);
   const inventoryParts=[...S.parts,...S.products.filter(p=>isPartCat(p.category)&&!dupeOfPart(p))];
   const groups = CATS.map(cat => ({cat, items: inventoryParts.filter(p=>p.category===cat)}));
   return `<div class="wrap"><div class="pagehead"><div><h2>Manage parts</h2><p>Manage any PC parts you add in the future. Customers can browse listed parts on the Products page.</p></div>
   <button class="btn gold" onclick="editPart()">Add a part</button></div>
+  <p><a class="btn ghost" href="#/build-gallery">Manage build gallery</a></p>
   ${catalogPartSubmissionPanel()}
   ${groups.map(g=>`
     <h3 style="margin-top:28px">${esc(g.cat)} (${g.items.length})</h3>
@@ -3359,7 +3363,7 @@ function saveProduct(id,exists){
 function delProduct(id){ if(confirm("Delete this product?")){ S.products=S.products.filter(x=>x.id!==id); Object.keys(buildSel).forEach(k=>{if(buildSel[k]===id)delete buildSel[k]}); saveBuild(); save(); render(); } }
 
 async function editPart(id,presetCat,submissionId){
-  if(!staffSecurity.verified||(!isOwner&&(id||submissionId||!staffCan("add_parts"))))return;
+  if(!staffSecurity.verified||(!isOwner&&(id||!staffCan("add_parts"))))return;
   const epoch=staffEpoch;
   let p = id ? S.parts.find(x=>x.id===id) : {id:isOwner?uid():crypto.randomUUID(),name:"",category:presetCat||"CPU",brand:"",cpuType:"",price:0,desc:"",longDesc:"",image:"",socket:"",memType:"",tdp:"",watts:"",power:""};
   try{
@@ -3371,7 +3375,7 @@ async function editPart(id,presetCat,submissionId){
     }else if(id)p=await catalogOpenWithSource(p);
   }catch(error){toast(error.message);return;}
   if(!p||epoch!==staffEpoch)return;
-  const html = `<div class="dlg"><h3>${submissionId?"Review submitted":id?"Edit":"New"} part</h3>
+  const html = `<div class="dlg"><h3>${submissionId?(isOwner?"Review submitted":"Correct submitted"):id?"Edit":"New"} part</h3>
     ${!isOwner?'<p>Enter the part details and submit them for review.</p>':""}
     <div class="field"><label>Name</label><input id="q_name" value="${esc(p.name)}"></div>
     <div class="fields2">
@@ -3447,7 +3451,7 @@ function savePart(id,exists,submissionId){
     gpuPowerConnectors:q_psu_connectors.value.trim()};
   if(!rec.name){ toast("Give it a name first."); return; }
   if(!isOwner){
-    if(!exists&&staffSecurity.verified&&staffCan("add_parts"))void catalogSubmitPart(rec);
+    if(!exists&&staffSecurity.verified&&staffCan("add_parts"))void catalogSubmitPart(rec,!!submissionId);
     return;
   }
   void catalogSaveOwnerRecord("parts",rec,"q",submissionId);

@@ -43,7 +43,7 @@ async function catalogSaveOwnerRecord(section, record, prefix, submissionId) {
     }
     if (submissionId) {
       if (!await pushToGithub()) throw Error('GitHub did not confirm the save. The submission is still pending.');
-      await staffRPC('apex_review_part_submissions', {p_published: submissionId});
+      await staffRPC('apex_part_submission_decide', {p_id: submissionId, p_active: !!record.active});
       void catalogLoadPartSubmissions();
     } else {
       save();
@@ -63,7 +63,7 @@ let partSubmissionQueue = {epoch: -1, items: null, error: ''};
 async function catalogLoadPartSubmissions() {
   const queue = partSubmissionQueue = {epoch: staffEpoch, items: null, error: ''};
   try {
-    queue.items = await staffRPC('apex_review_part_submissions');
+    queue.items = await staffRPC('apex_part_submission_inbox');
   } catch (error) {
     queue.error = error.message;
   }
@@ -76,8 +76,17 @@ function catalogPartSubmissionPanel() {
   return `<section class="panel"><div class="row"><h3>Submitted parts</h3>
     <button class="btn sm ghost" onclick="catalogLoadPartSubmissions()">Refresh</button></div>
     ${error ? `<p role="alert">${esc(error)}</p>` : items === null ? '<p role="status">Loading…</p>' :
-    items.map(({id, part}) => `<div class="row"><span>${esc(part.name)} · ${esc(part.category)}</span>
-      <button class="btn sm ghost" data-submission="${esc(id)}" onclick="editPart(null,null,this.dataset.submission)">Review part</button></div>`).join('') || '<p>No parts awaiting review.</p>'}
+    items.map(item=>{
+      const pending = !item.published_at && !item.returned_at;
+      const status = item.published_at ? (item.catalog_active===false?'Saved inactive':'Published') : item.returned_at?'Needs corrections':'Pending review';
+      return `<article class="panel">
+        <strong>${esc(item.name)}</strong> <small>${esc(item.category)} · ${status}</small>
+        ${item.review_note?`<p class="staff-prewrap">${esc(item.review_note)}</p>`:''}
+        ${isOwner&&pending?`<div class="row"><button class="btn sm gold" data-submission="${esc(item.id)}" onclick="editPart(null,null,this.dataset.submission)">Review part</button>
+        <button class="btn sm ghost" data-submission="${esc(item.id)}" onclick="catalogReturnPart(this.dataset.submission)">Request corrections</button></div>`:''}
+        ${!isOwner&&item.returned_at?`<button class="btn sm gold" data-submission="${esc(item.id)}" onclick="editPart(null,null,this.dataset.submission)">Correct and resubmit</button>`:''}
+      </article>`;
+    }).join('') || '<p>No submissions yet.</p>'}
   </section>`;
 }
 
@@ -103,7 +112,37 @@ function catalogPreviewPartImage(value) {
   preview.append(image);
 }
 
-async function catalogSubmitPart(record) {
+function catalogReturnPart(id) {
+  if (!isOwner || !staffSecurity.verified) return;
+  openDlg(`<div class="dlg"><h2>Request corrections</h2>
+    <form data-id="${esc(id)}" onsubmit="catalogSendPartFeedback(event)">
+      <label class="field">What needs to change?<textarea name="note" required maxlength="1000"></textarea></label>
+      <button class="btn gold">Send feedback</button>
+      <button class="btn ghost" type="button" onclick="editDlg.close()">Cancel</button>
+    </form></div>`);
+}
+
+async function catalogSendPartFeedback(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
+  const dialog = editDlg;
+  const epoch = staffEpoch;
+  const note = form.elements.note.value.trim();
+  if (!note || !isOwner || !staffSecurity.verified) return;
+  button.disabled = true;
+  try {
+    await staffRPC('apex_part_submission_decide', {p_id:form.dataset.id,p_note:note});
+    if (epoch!==staffEpoch) return;
+    if (editDlg===dialog) dialog.close();
+    await catalogLoadPartSubmissions();
+    toast('Part returned for corrections.');
+  } catch (error) {
+    if (epoch===staffEpoch) toast(error.message);
+  } finally { button.disabled=false; }
+}
+
+async function catalogSubmitPart(record, resubmitting = false) {
   const dialog = editDlg;
   const button = dialog.querySelector('[data-catalog-save]');
   const epoch = staffEpoch;
@@ -111,10 +150,11 @@ async function catalogSubmitPart(record) {
   button.disabled = true;
   try {
     const keywords = document.getElementById('q_keywords').value.split(',').map(word => word.trim()).filter(Boolean);
-    await staffRPC('apex_submit_part', {p_id: record.id, p_part: {...record, keywords}});
+    await staffRPC(resubmitting ? 'apex_resubmit_part' : 'apex_submit_part', {p_id: record.id, p_part: {...record, keywords}});
     if (epoch !== staffEpoch || dialog !== editDlg) return;
     dialog.close();
-    toast('Part added to Manage parts for owner review.');
+    void catalogLoadPartSubmissions();
+    toast(resubmitting ? 'Part resubmitted for review.' : 'Part added to Manage parts for owner review.');
   } catch (error) {
     if (epoch === staffEpoch) toast('Could not add the part. ' + error.message);
   } finally {

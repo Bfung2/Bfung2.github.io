@@ -15,13 +15,67 @@ function pcQuoteURL(token) {
   return location.origin + location.pathname + '#/pc-quote?token=' + token;
 }
 
+const pcOwnedCategories = ['CPU','Motherboard','Graphics card','Memory','Storage','Power supply','Case','CPU cooler'];
+
+const pcBuildExamples = [
+  {id:'1080p',title:'1080p gaming',range:'$850–$1,150',budget:1000,resolution:'1080p',use:'1080p gaming',specs:'Six-core CPU, 16 GB RAM, 1 TB SSD and dedicated graphics.'},
+  {id:'1440p',title:'1440p gaming and streaming',range:'$1,250–$1,750',budget:1500,resolution:'1440p',use:'1440p gaming and streaming',specs:'32 GB RAM, 1–2 TB SSD and a GPU suited to 1440p gaming.'},
+  {id:'editing',title:'Editing and 3D work',range:'$1,500–$2,500',budget:2000,resolution:'Unsure',use:'Video editing and 3D work',specs:'32–64 GB RAM, fast project storage and a GPU matched to your software.'}
+];
+
+function pcBuildExampleCards() {
+  return `<section class="pc-showcase"><h2>Find your starting point</h2>
+    <p class="muted">Planning budgets for a complete PC. Your quote confirms parts and the final total.</p>
+    <div class="pc-showcase-grid">${pcBuildExamples.map(example=>`<article class="panel pc-showcase-card">
+      <h3>${example.title}</h3><strong>${example.range}</strong><p>${example.specs}</p>
+      <a class="btn gold" href="#/custom-pc?example=${example.id}" aria-label="Customize ${example.title}">Customize this build</a>
+    </article>`).join('')}</div></section>`;
+}
+
+let pcOwnedParts = {};
+try {
+  const stored = JSON.parse(localStorage.getItem('apex.ownedParts') || '{}');
+  if (stored && typeof stored === 'object') pcOwnedParts = stored;
+} catch {}
+
+function pcOwnedPartFields() {
+  return `<section class="panel pc-showcase"><h3>Parts you already own</h3>
+    <p class="muted">Add the exact models you want to reuse so Apex can check them when preparing your quote.</p>
+    <form onsubmit="pcSaveOwnedParts(event)">
+      <div class="fields2">${pcOwnedCategories.map(category=>`
+        <label class="field">${category}<input name="${category}" maxlength="90" value="${esc(typeof pcOwnedParts[category] === 'string' ? pcOwnedParts[category] : '')}" placeholder="Model or specs"></label>
+      `).join('')}</div>
+      <button class="btn ghost" type="submit">Save parts on this device</button>
+      <button class="btn gold" type="submit" data-quote>Continue to quote</button>
+    </form></section>`;
+}
+
+function pcSaveOwnedParts(event) {
+  event.preventDefault();
+  pcOwnedParts = Object.fromEntries([...new FormData(event.currentTarget)].map(([category,model])=>[category,model.trim()]).filter(([,model])=>model));
+  try { localStorage.setItem('apex.ownedParts',JSON.stringify(pcOwnedParts)); }
+  catch { if (!event.submitter?.hasAttribute('data-quote')) { toast('This browser could not save the parts.'); return; } }
+  if (event.submitter?.hasAttribute('data-quote')) go('/custom-pc?from=build');
+  else toast('Parts saved on this device.');
+}
+
 function pcQuoteLanding() {
-  const fromBuild = new URLSearchParams(location.hash.split('?')[1]).get('from') === 'build';
+  const query = new URLSearchParams(location.hash.split('?')[1]);
+  const fromBuild = query.get('from') === 'build';
+  const example = pcBuildExamples.find(item=>item.id===query.get('example'));
+  const gallery = pcGalleryEntries().find(item=>item.id===query.get('gallery'));
   const parts = fromBuild ? currentChosenParts() : [];
-  const details = parts.length
-    ? ('Preferred parts from the PC builder:\n' + parts.map(p => p.category + ': ' + p.name).join('\n')).slice(0, 1500)
-    : '';
-  const budget = fromBuild && buildBudget >= 10 && buildBudget <= 99999 ? Math.round(buildBudget) : '';
+  const owned = fromBuild ? pcOwnedCategories
+    .filter(category=>typeof pcOwnedParts[category]==='string' && pcOwnedParts[category].trim())
+    .map(category=>category+': '+pcOwnedParts[category].slice(0,90)) : [];
+  const details = [
+    owned.length ? 'Parts I already own:\n'+owned.join('\n') : '',
+    parts.length ? 'Preferred new parts:\n'+parts.map(p=>p.category+': '+p.name).join('\n') : '',
+    example ? 'Starting configuration: '+example.specs : '',
+    gallery ? 'Similar to Apex gallery build: '+gallery.title+'\n'+gallery.specs : ''
+  ].filter(Boolean).join('\n\n').slice(0,1500);
+  const budget = fromBuild && buildBudget >= 10 && buildBudget <= 99999 ? Math.round(buildBudget) : example?.budget || '';
+  const resolution = example?.resolution || 'Unsure';
   return `<div class="wrap">
     <div class="pagehead"><div><h1>Get a custom PC quote</h1><p>Tell us what you want to run and how much you want to spend. Apex will send you a parts list and a total to review.</p></div><a class="btn ghost" href="#/pc-quote">Open an existing quote</a></div>
     <div class="split">
@@ -30,9 +84,9 @@ function pcQuoteLanding() {
           <label class="field">Name<input name="name" autocomplete="name" required maxlength="120" value="${esc(me?.name || '')}"></label>
           <label class="field">Email<input name="email" autocomplete="email" type="email" required maxlength="254" value="${esc(me?.email || '')}"></label>
           <label class="field">Total budget ($)<input name="budget" type="number" min="10" max="99999" step="1" value="${budget}" required></label>
-          <label class="field">Monitor resolution<select name="resolution"><option>Unsure</option><option>1080p</option><option>1440p</option><option>4K</option></select></label>
+          <label class="field">Monitor resolution<select name="resolution">${['Unsure','1080p','1440p','4K'].map(value=>`<option ${value===resolution?'selected':''}>${value}</option>`).join('')}</select></label>
         </div>
-        <label class="field">Games or apps you use<textarea name="use" required maxlength="1000" placeholder="Fortnite, Warzone, Premiere Pro…"></textarea></label>
+        <label class="field">Games or apps you use<textarea name="use" required maxlength="1000" placeholder="Fortnite, Warzone, Premiere Pro…">${esc(example?.use || gallery?.use || '')}</textarea></label>
         <label class="field">How would you like to receive it?<select name="delivery" onchange="pcQuoteDelivery(this.form)"><option value="pickup">Local pickup</option><option value="shipping">Ship within the US</option></select></label>
         <fieldset name="address" hidden disabled><legend>Shipping address</legend>
           <label class="field">Street address<input name="street" autocomplete="street-address" maxlength="150" required></label>
@@ -48,6 +102,7 @@ function pcQuoteLanding() {
       </form>
       <aside class="panel"><h2>Example builds</h2>
         <p><a href="#/build">Choose your own parts in the PC builder</a></p>
+        <p><a href="#/build-gallery">See completed Apex builds</a></p>
         <p>Use these examples to tell us what you’re after. Component choices and prices are confirmed in your quote.</p>
         <h3>1080p gaming</h3><p>A six-core processor, 16 GB RAM, 1 TB SSD and a dedicated graphics card for games like Fortnite and Rocket League.</p>
         <h3>1440p gaming and streaming</h3><p>32 GB RAM, a 1–2 TB SSD and a stronger graphics card for higher settings and streaming while you play.</p>
@@ -337,4 +392,85 @@ async function pcQuotePublish(event) {
     render();
     toast('Offer published. Copy or email the private link.');
   });
+}
+
+function pcGalleryEntries() {
+  return Array.isArray(S.settings.buildGallery)
+    ? S.settings.buildGallery.filter(entry=>entry && typeof entry.id==='string' && pcGalleryImage(entry.image))
+    : [];
+}
+
+function pcGalleryCards(entries, homePage = false) {
+  return `<section class="pc-showcase"><h2>Completed Apex builds</h2>
+    <div class="pc-showcase-grid">${entries.map(entry=>`<article class="panel pc-showcase-card">
+      <img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(pcGalleryImage(entry.image))}" alt="${esc(entry.title)}">
+      <h3>${esc(entry.title)}</h3><p>${esc(entry.use)}</p><p class="pc-gallery-specs">${esc(entry.specs)}</p>
+      <a class="btn gold" href="#/custom-pc?gallery=${encodeURIComponent(entry.id)}">Request a similar build</a>
+      ${!homePage && isOwner && staffSecurity.verified ? `<button class="btn ghost" data-entry="${esc(entry.id)}" onclick="pcEditGalleryBuild(this.dataset.entry)">Edit build</button>` : ''}
+    </article>`).join('')}</div>
+    ${homePage ? '<p><a href="#/build-gallery">See the build gallery</a></p>' : ''}
+  </section>`;
+}
+
+function pcGalleryImage(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol==='https:' && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+
+function pcGalleryPage() {
+  const entries = pcGalleryEntries();
+  return `<div class="wrap"><div class="pagehead">
+    <div><h1>Apex build gallery</h1></div>
+    ${isOwner && staffSecurity.verified ? '<button class="btn gold" onclick="pcEditGalleryBuild()">Add a completed build</button>' : ''}
+    </div>
+    ${entries.length ? pcGalleryCards(entries) : '<div class="panel"><p>Completed builds will appear here as Apex adds photos and specs.</p><a class="btn gold" href="#/custom-pc">Get a custom quote</a></div>'}
+  </div>`;
+}
+
+function pcEditGalleryBuild(id) {
+  if (!isOwner || !staffSecurity.verified) return;
+  const entry = pcGalleryEntries().find(item=>item.id===id) || {};
+  openDlg(`<div class="dlg"><h2>${entry.id?'Edit':'Add'} completed build</h2>
+    <form data-id="${esc(entry.id||'')}" onsubmit="pcSaveGalleryBuild(event)">
+      <label class="field">Build name<input name="title" required maxlength="100" value="${esc(entry.title||'')}"></label>
+      <label class="field">Photo URL<input name="image" required type="url" maxlength="1000" value="${esc(entry.image||'')}"></label>
+      <label class="field">What it was built for<textarea name="use" required maxlength="300">${esc(entry.use||'')}</textarea></label>
+      <label class="field">Component specs<textarea name="specs" required maxlength="750">${esc(entry.specs||'')}</textarea></label>
+      <div class="row"><button class="btn gold">Save build</button>
+      ${entry.id?'<button class="btn danger" type="button" onclick="pcSaveGalleryBuild(event,true)">Remove from gallery</button>':''}
+      <button class="btn ghost" type="button" onclick="editDlg.close()">Cancel</button></div>
+      <p role="alert" data-gallery-error></p>
+    </form></div>`);
+}
+
+async function pcSaveGalleryBuild(event, remove = false) {
+  event.preventDefault();
+  if (!isOwner || !staffSecurity.verified || settingsSaving) return;
+  if (remove && !confirm('Remove this build from the public gallery?')) return;
+  const form = remove ? event.currentTarget.form : event.currentTarget;
+  const error = form.querySelector('[data-gallery-error]');
+  const id = form.dataset.id || crypto.randomUUID();
+  const entry = Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value.trim()]));
+  entry.image = pcGalleryImage(entry.image);
+  if (!remove && !Object.values(entry).every(Boolean)) { error.textContent='Enter all fields and use an HTTPS photo URL.'; return; }
+  const previous = S.settings.buildGallery;
+  const entries = pcGalleryEntries();
+  if (!remove && !form.dataset.id && entries.length>=30) { error.textContent='The gallery can hold up to 30 builds.'; return; }
+  const updated = entries.filter(item=>item.id!==id);
+  if (!remove) updated.unshift({...entry,id});
+  const dialog = editDlg;
+  S.settings.buildGallery = updated;
+  settingsSaving = true;
+  try {
+    if (!await pushToGithub()) throw Error(cloudError || 'GitHub did not confirm the save.');
+    if (editDlg===dialog) dialog.close();
+    render();
+    toast('Build gallery updated.');
+  } catch (err) {
+    S.settings.buildGallery = previous;
+    error.textContent = err.message;
+    render();
+  } finally { settingsSaving=false; }
 }

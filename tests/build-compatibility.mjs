@@ -114,7 +114,7 @@ Object.assign(ctx, {
   activeBuildCategory:'CPU', staffSecurity:{verified:false}, buildCpuVendor:'AMD', buildBoardSize:'MATX', buildStorageType:'',
   buildCoolerType:'', buildGpuVendor:'', buildCaseSize:'', buildNavVisible:true,
   buildPickerVisible:true, buildPickerOpen:false, partFilters:{}, secOpen:()=> 'open',
-  buildPageSlice:(_,items)=>({items,markup:''}),
+  buildPageSlice:(_,items)=>({items,markup:''}), pcOwnedPartFields:()=>'',
 });
 vm.runInContext(html.slice(html.indexOf('const BUILD_GUIDE ='),html.indexOf('let partFilters =')),ctx);
 vm.runInContext(html.slice(html.indexOf('function matchesPartFilter('),html.indexOf('function pickPart(')),ctx);
